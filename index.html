@@ -118,6 +118,18 @@
   #score-table th, #score-table td { padding: 5px; text-align: left; }
   .legend-item { background: transparent; font-family: inherit; }
   .legend-item:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  #score-table th button {
+    border: 0;
+    padding: 0.35rem 0.15rem;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+  #score-table th button:focus-visible { outline: 2px solid currentColor; }
 </style>
 </head>
 <body>
@@ -149,7 +161,15 @@
     <div style="overflow-x: auto">
       <table>
         <caption>Cereal tiers and scores</caption>
-        <thead><tr><th scope="col">Cereal</th><th scope="col">Tier</th><th scope="col">Structural integrity</th><th scope="col">Milk palatability</th><th scope="col">Dry merit</th><th scope="col">Cartoon effect</th><th scope="col">Weighted score</th></tr></thead>
+        <thead><tr>
+          <th scope="col">Cereal</th>
+          <th scope="col">Tier</th>
+          <th scope="col"><button type="button" data-score-sort="struct">Structural integrity<span aria-hidden="true"></span></button></th>
+          <th scope="col"><button type="button" data-score-sort="milk">Milk palatability<span aria-hidden="true"></span></button></th>
+          <th scope="col"><button type="button" data-score-sort="dry">Dry merit<span aria-hidden="true"></span></button></th>
+          <th scope="col"><button type="button" data-score-sort="cartoon">Cartoon effect<span aria-hidden="true"></span></button></th>
+          <th scope="col"><button type="button" data-score-sort="weighted">Weighted score<span aria-hidden="true"></span></button></th>
+        </tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -202,8 +222,9 @@ const data = [
 
 // The table does not depend on Three.js or a working GPU.
 const scores = document.getElementById('score-table');
-for (const cereal of data) {
-  const row = scores.querySelector('tbody').insertRow();
+const scoreBody = scores.querySelector('tbody');
+const scoreRows = data.map(cereal => {
+  const row = scoreBody.insertRow();
   const label = document.createElement('th');
   label.scope = 'row';
   label.textContent = cereal.name;
@@ -211,6 +232,25 @@ for (const cereal of data) {
   for (const value of [cereal.tier.toUpperCase(), cereal.struct, cereal.milk, cereal.dry, cereal.cartoon, cereal.weighted.toFixed(2)]) {
     row.insertCell().textContent = value;
   }
+  return { cereal, row };
+});
+
+const scoreSortButtons = scores.querySelectorAll('[data-score-sort]');
+for (const button of scoreSortButtons) {
+  button.addEventListener('click', () => {
+    const key = button.dataset.scoreSort;
+    const descending = button.parentElement.getAttribute('aria-sort') !== 'descending';
+    for (const other of scoreSortButtons) {
+      other.parentElement.removeAttribute('aria-sort');
+      other.querySelector('span').textContent = '';
+    }
+    button.parentElement.setAttribute('aria-sort', descending ? 'descending' : 'ascending');
+    button.querySelector('span').textContent = descending ? ' ↓' : ' ↑';
+    const direction = descending ? -1 : 1;
+    // Each sort starts in the original editorial order, so ties remain stable.
+    const ordered = [...scoreRows].sort((a, b) => direction * (a.cereal[key] - b.cereal[key]));
+    scoreBody.append(...ordered.map(entry => entry.row));
+  });
 }
 
 function showScoresOnly() {
