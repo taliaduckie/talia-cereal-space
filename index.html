@@ -359,7 +359,8 @@ search.addEventListener('input', updateResults);
 function startChart() {
 // scene setup
 const wrap = document.getElementById('canvas-wrap');
-const W = wrap.clientWidth || 900, H = wrap.clientHeight || 560;
+let width = wrap.clientWidth || 900;
+let height = wrap.clientHeight || 440;
 
 let renderer;
 try {
@@ -369,19 +370,42 @@ try {
   return;
 }
 let chartLost = false;
+let resizeObserver;
 renderer.domElement.addEventListener('webglcontextlost', () => {
   chartLost = true;
+  if (resizeObserver) resizeObserver.disconnect();
+  else window.removeEventListener('resize', resizeChart);
   showScoresOnly();
 });
-renderer.setSize(W, H);
+renderer.setSize(width, height);
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setClearColor(0xfffdf7, 1);
 wrap.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, W/H, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
 camera.position.set(6, 5, 8);
 camera.lookAt(0, 0, 0);
+
+function resizeChart() {
+  const nextWidth = wrap.clientWidth;
+  const nextHeight = wrap.clientHeight;
+  if (chartLost || !nextWidth || !nextHeight || (width === nextWidth && height === nextHeight)) return;
+  width = nextWidth;
+  height = nextHeight;
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(width, height);
+  const tip = document.getElementById('tooltip');
+  tip.style.opacity = '0';
+  tip.dataset.current = '';
+}
+if (typeof ResizeObserver === 'function') {
+  resizeObserver = new ResizeObserver(resizeChart);
+  resizeObserver.observe(wrap);
+} else {
+  window.addEventListener('resize', resizeChart);
+}
 
 // lighting
 scene.add(new THREE.AmbientLight(0xffffff, 0.7));
@@ -501,13 +525,19 @@ window.addEventListener('mousemove', e => {
     tip.dataset.current = '';
   }
 
-  // hover
-  const rect = wrap.getBoundingClientRect();
-  mouse.x = ((e.clientX - rect.left) / W) * 2 - 1;
-  mouse.y = -((e.clientY - rect.top) / H) * 2 + 1;
+  // Calculate pointer coordinates against the canvas as currently laid out.
+  const rect = renderer.domElement.getBoundingClientRect();
+  const tip = document.getElementById('tooltip');
+  if (isDragging || chartLost || !rect.width || !rect.height ||
+      e.clientX < rect.left || e.clientX >= rect.right ||
+      e.clientY < rect.top || e.clientY >= rect.bottom) {
+    tip.style.opacity = '0';
+    return;
+  }
+  mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(mouse, camera);
   const hits = raycaster.intersectObjects(spheres);
-  const tip = document.getElementById('tooltip');
   if (hits.length > 0) {
     const d = hits[0].object.userData;
     tip.style.opacity = '1';
@@ -537,11 +567,12 @@ wrap.addEventListener('touchend', e => {
   isDragging = false;
   if (!touchMoved) {
     // treat as tap — show tooltip for nearest sphere
-    const rect = wrap.getBoundingClientRect();
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (chartLost || !rect.width || !rect.height) return;
     const tx = e.changedTouches[0].clientX;
     const ty = e.changedTouches[0].clientY;
-    mouse.x = ((tx - rect.left) / W) * 2 - 1;
-    mouse.y = -((ty - rect.top) / H) * 2 + 1;
+    mouse.x = ((tx - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((ty - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(mouse, camera);
     const hits = raycaster.intersectObjects(spheres);
     if (hits.length > 0) {
@@ -566,6 +597,11 @@ wrap.addEventListener('touchend', e => {
       clearHighlight();
     }
   }
+});
+
+wrap.addEventListener('touchcancel', () => {
+  isDragging = false;
+  touchMoved = true;
 });
 
 wrap.addEventListener('touchmove', e => {
