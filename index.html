@@ -147,7 +147,7 @@
     <button type="button" class="legend-item" data-tier="b" aria-pressed="true"><span class="legend-dot" aria-hidden="true" style="background:var(--b)"></span>B tier</button>
     <button type="button" class="legend-item" data-tier="c" aria-pressed="true"><span class="legend-dot" aria-hidden="true" style="background:var(--c)"></span>C tier</button>
     <button type="button" class="legend-item" data-tier="d" aria-pressed="true"><span class="legend-dot" aria-hidden="true" style="background:var(--d)"></span>D tier</button>
-    <div class="axis-legend">sphere size = cartoon effect</div>
+    <div class="axis-legend" id="chart-size-legend">sphere size = cartoon effect</div>
     <button class="reset-btn" id="reset-filter">show all</button>
     <button class="reset-btn" id="reset-orientation">reset view</button>
   </div>
@@ -155,7 +155,7 @@
     <input type="text" id="cereal-search" aria-label="Search cereals" placeholder="search a cereal..." autocomplete="off" />
   </div>
   <div id="search-result" aria-live="polite"></div>
-  <p id="chart-unavailable" hidden>The 3D chart is unavailable. The full cereal scores are below.</p>
+  <p id="chart-unavailable" hidden>The 3D chart is unavailable. You can still search, filter, and sort the scores below.</p>
   <details id="score-table">
     <summary>Read the cereal scores as a table</summary>
     <div style="overflow-x: auto">
@@ -223,6 +223,7 @@ const data = [
 // The table does not depend on Three.js or a working GPU.
 const scores = document.getElementById('score-table');
 const scoreBody = scores.querySelector('tbody');
+let updateChart = () => {};
 const scoreRows = data.map(cereal => {
   const row = scoreBody.insertRow();
   const label = document.createElement('th');
@@ -255,11 +256,105 @@ for (const button of scoreSortButtons) {
 
 function showScoresOnly() {
   scores.open = true;
-  for (const id of ['canvas-wrap', 'chart-controls', 'chart-search', 'search-result']) {
+  for (const id of ['canvas-wrap', 'chart-size-legend', 'reset-orientation']) {
     document.getElementById(id).hidden = true;
   }
   document.getElementById('chart-unavailable').hidden = false;
+  updateChart = () => {};
 }
+
+// search
+const TIER_HEX = { s: '#e63946', a: '#f4a261', b: '#2a9d8f', c: '#457b9d', d: '#6d6875' };
+
+function dots(val, color) {
+  return [1,2,3,4,5].map(i =>
+    `<div class="dot${i <= val ? ' filled' : ''}" style="${i <= val ? `background:${color}` : ''}"></div>`
+  ).join('');
+}
+
+function renderResult(d) {
+  const color = TIER_HEX[d.tier];
+  return `
+    <div class="result-card">
+      <div style="display:flex;align-items:center;gap:10px;width:100%">
+        <div class="result-name">${d.name}</div>
+        <div class="result-tier" style="background:${color}">${d.tier.toUpperCase()}</div>
+        <div class="result-weighted" style="margin-left:auto">
+          <div class="result-weighted-label">weighted score</div>
+          <div class="result-weighted-val" style="color:${color}">${d.weighted.toFixed(2)}</div>
+        </div>
+      </div>
+      <div class="result-axes">
+        <div class="result-axis">
+          <div class="result-axis-label">structural integrity</div>
+          <div class="result-axis-val">${d.struct} / 5</div>
+          <div class="result-axis-dots">${dots(d.struct, color)}</div>
+        </div>
+        <div class="result-axis">
+          <div class="result-axis-label">milk palatability</div>
+          <div class="result-axis-val">${d.milk} / 5</div>
+          <div class="result-axis-dots">${dots(d.milk, color)}</div>
+        </div>
+        <div class="result-axis">
+          <div class="result-axis-label">dry merit</div>
+          <div class="result-axis-val">${d.dry} / 5</div>
+          <div class="result-axis-dots">${dots(d.dry, color)}</div>
+        </div>
+        <div class="result-axis">
+          <div class="result-axis-label">cartoon effect</div>
+          <div class="result-axis-val">${d.cartoon} / 5</div>
+          <div class="result-axis-dots">${dots(d.cartoon, color)}</div>
+        </div>
+      </div>
+    </div>`;
+}
+
+const tierButtons = [...document.querySelectorAll('.legend-item[data-tier]')];
+const allTiers = tierButtons.map(button => button.dataset.tier);
+let activeTiers = new Set(allTiers);
+const search = document.getElementById('cereal-search');
+const result = document.getElementById('search-result');
+
+function updateResults() {
+  const query = search.value.toLowerCase().trim();
+  const matches = [];
+  for (const { cereal, row } of scoreRows) {
+    const tierMatches = activeTiers.has(cereal.tier);
+    row.hidden = !tierMatches || !cereal.name.toLowerCase().includes(query);
+    if (!row.hidden) matches.push(cereal);
+  }
+  if (!query && matches.length) result.innerHTML = '';
+  else if (!matches.length) result.innerHTML = '<div class="no-result">no cereal found</div>';
+  else result.innerHTML = matches.map(renderResult).join('<div style="height:6px"></div>');
+  updateChart(matches, Boolean(query));
+}
+
+function updateTiers() {
+  for (const button of tierButtons) {
+    const selected = activeTiers.has(button.dataset.tier);
+    button.classList.toggle('active', selected && activeTiers.size < allTiers.length);
+    button.classList.toggle('dimmed', !selected);
+    button.setAttribute('aria-pressed', String(selected));
+  }
+  updateResults();
+}
+
+for (const button of tierButtons) {
+  button.addEventListener('click', () => {
+    const tier = button.dataset.tier;
+    if (activeTiers.size === allTiers.length) activeTiers = new Set([tier]);
+    else if (activeTiers.has(tier) && activeTiers.size === 1) activeTiers = new Set(allTiers);
+    else if (activeTiers.has(tier)) activeTiers.delete(tier);
+    else activeTiers.add(tier);
+    updateTiers();
+  });
+}
+
+document.getElementById('reset-filter').addEventListener('click', () => {
+  activeTiers = new Set(allTiers);
+  updateTiers();
+});
+search.addEventListener('input', updateResults);
 
 function startChart() {
 // scene setup
@@ -506,52 +601,6 @@ function animate() {
 }
 animate();
 
-// search
-const TIER_HEX = { s: '#e63946', a: '#f4a261', b: '#2a9d8f', c: '#457b9d', d: '#6d6875' };
-
-function dots(val, color) {
-  return [1,2,3,4,5].map(i =>
-    `<div class="dot${i <= val ? ' filled' : ''}" style="${i <= val ? `background:${color}` : ''}"></div>`
-  ).join('');
-}
-
-function renderResult(d) {
-  const color = TIER_HEX[d.tier];
-  return `
-    <div class="result-card">
-      <div style="display:flex;align-items:center;gap:10px;width:100%">
-        <div class="result-name">${d.name}</div>
-        <div class="result-tier" style="background:${color}">${d.tier.toUpperCase()}</div>
-        <div class="result-weighted" style="margin-left:auto">
-          <div class="result-weighted-label">weighted score</div>
-          <div class="result-weighted-val" style="color:${color}">${d.weighted.toFixed(2)}</div>
-        </div>
-      </div>
-      <div class="result-axes">
-        <div class="result-axis">
-          <div class="result-axis-label">structural integrity</div>
-          <div class="result-axis-val">${d.struct} / 5</div>
-          <div class="result-axis-dots">${dots(d.struct, color)}</div>
-        </div>
-        <div class="result-axis">
-          <div class="result-axis-label">milk palatability</div>
-          <div class="result-axis-val">${d.milk} / 5</div>
-          <div class="result-axis-dots">${dots(d.milk, color)}</div>
-        </div>
-        <div class="result-axis">
-          <div class="result-axis-label">dry merit</div>
-          <div class="result-axis-val">${d.dry} / 5</div>
-          <div class="result-axis-dots">${dots(d.dry, color)}</div>
-        </div>
-        <div class="result-axis">
-          <div class="result-axis-label">cartoon effect</div>
-          <div class="result-axis-val">${d.cartoon} / 5</div>
-          <div class="result-axis-dots">${dots(d.cartoon, color)}</div>
-        </div>
-      </div>
-    </div>`;
-}
-
 // highlight helpers
 function highlightSphere(name, intensity = 0.5) {
   spheres.forEach(s => {
@@ -563,82 +612,23 @@ function clearHighlight() {
   spheres.forEach(s => { s.material.emissive = new THREE.Color(0x000000); s.material.emissiveIntensity = 0; });
 }
 
-// tier filter
-let activeTiers = new Set(['s','a','b','c','d']);
-
-function applyFilter() {
-  spheres.forEach(s => {
-    const tier = s.userData.tier;
-    const visible = activeTiers.has(tier);
-    s.visible = visible;
-    s.material.opacity = visible ? 0.88 : 0;
-    s.raycast = visible ? THREE.Mesh.prototype.raycast : () => {};
-  });
-  const tip = document.getElementById('tooltip');
-  tip.style.opacity = '0';
-  tip.dataset.current = '';
-  updateSearch();
-}
-
-document.querySelectorAll('.legend-item[data-tier]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const tier = btn.dataset.tier;
-    if (activeTiers.size === 5) {
-      // first click: isolate this tier
-      activeTiers = new Set([tier]);
-    } else if (activeTiers.has(tier) && activeTiers.size === 1) {
-      // clicking the only active tier: reset all
-      activeTiers = new Set(['s','a','b','c','d']);
-    } else if (activeTiers.has(tier)) {
-      activeTiers.delete(tier);
-    } else {
-      activeTiers.add(tier);
-    }
-    document.querySelectorAll('.legend-item[data-tier]').forEach(b => {
-      const t = b.dataset.tier;
-      b.classList.toggle('active', activeTiers.has(t) && activeTiers.size < 5);
-      b.classList.toggle('dimmed', !activeTiers.has(t));
-      b.setAttribute('aria-pressed', String(activeTiers.has(t)));
-    });
-    applyFilter();
-  });
-});
-
 document.getElementById('reset-orientation').addEventListener('click', () => {
-  spherical.theta = 0.6;
-  spherical.phi = 0.9;
-  spherical.radius = 11;
+  spherical = { theta: 0.6, phi: 0.9, radius: 11 };
   updateCamera();
 });
 
-document.getElementById('reset-filter').addEventListener('click', () => {
-  activeTiers = new Set(['s','a','b','c','d']);
-  document.querySelectorAll('.legend-item[data-tier]').forEach(b => {
-    b.classList.remove('active', 'dimmed');
-    b.setAttribute('aria-pressed', 'true');
-  });
-  applyFilter();
-});
-
-const search = document.getElementById('cereal-search');
-
-function updateSearch() {
-  const q = search.value.toLowerCase().trim();
-  const resultDiv = document.getElementById('search-result');
-  clearHighlight();
-  if (!q) { resultDiv.innerHTML = ''; return; }
-
-  const matches = data.filter(d => d.name.toLowerCase().includes(q) && activeTiers.has(d.tier));
-  if (matches.length === 0) {
-    resultDiv.innerHTML = '<div class="no-result">no cereal found</div>';
-  } else if (matches.length === 1) {
-    resultDiv.innerHTML = renderResult(matches[0]);
-    highlightSphere(matches[0].name, 0.4);
-  } else {
-    resultDiv.innerHTML = matches.map(renderResult).join('<div style="height:6px"></div>');
+updateChart = (matches, hasQuery) => {
+  for (const sphere of spheres) {
+    const visible = activeTiers.has(sphere.userData.tier);
+    sphere.visible = visible;
+    sphere.raycast = visible ? THREE.Mesh.prototype.raycast : () => {};
   }
-}
-search.addEventListener('input', updateSearch);
+  const tip = document.getElementById('tooltip');
+  tip.style.opacity = '0';
+  tip.dataset.current = '';
+  if (hasQuery && matches.length === 1) highlightSphere(matches[0].name, 0.4);
+  else clearHighlight();
+};
 }
 if (typeof THREE === 'undefined') showScoresOnly();
 else startChart();
