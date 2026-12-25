@@ -654,8 +654,9 @@ document.getElementById('reset-orientation').addEventListener('click', () => {
 });
 
 updateChart = (matches, hasQuery) => {
+  const matchingNames = new Set(matches.map(cereal => cereal.name));
   for (const sphere of spheres) {
-    const visible = activeTiers.has(sphere.userData.tier);
+    const visible = matchingNames.has(sphere.userData.name);
     sphere.visible = visible;
     sphere.raycast = visible ? THREE.Mesh.prototype.raycast : () => {};
   }

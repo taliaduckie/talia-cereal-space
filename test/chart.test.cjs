@@ -77,6 +77,7 @@ function testResize(useObserver) {
   let renderer;
   let observer;
   let raycasts = [];
+  const meshes = [];
   class Model {
     constructor() {
       this.position = {set(){}};
@@ -110,7 +111,10 @@ function testResize(useObserver) {
       setFromCamera(mouse) { raycasts.push({...mouse}); }
       intersectObjects(){return []}
     },
-    GridHelper: Model, Line: Model, Mesh: Model, AmbientLight: Model, DirectionalLight: Model,
+    GridHelper: Model, Line: Model, Mesh: class extends Model {
+      constructor() { super(); this.visible = true; meshes.push(this); }
+      raycast() {}
+    }, AmbientLight: Model, DirectionalLight: Model,
     Vector2: Model, Vector3: Model, LineBasicMaterial: Model, SphereGeometry: Model,
     MeshPhongMaterial: Model, CanvasTexture: Model, SpriteMaterial: Model, Sprite: Model, Color: Model,
   };
@@ -146,6 +150,22 @@ function testResize(useObserver) {
   assert.equal(raycasts[1].x, 0);
   assert.equal(raycasts[1].y, 0);
 
+  const search = ids['cereal-search'];
+  const visibleSpheres = () => meshes.filter(mesh => mesh.visible).map(mesh => mesh.userData.name);
+  const query = (value) => {
+    search.value = value;
+    search.handlers.get('input')();
+  };
+  assert.equal(visibleSpheres().length, 36);
+  query('frosted flakes');
+  assert.deepEqual(visibleSpheres(), ['Frosted Flakes']);
+  assert.notEqual(meshes[0].raycast, THREE.Mesh.prototype.raycast);
+  query('missing cereal');
+  assert.deepEqual(visibleSpheres(), []);
+  query('');
+  assert.equal(visibleSpheres().length, 36);
+  assert.equal(meshes[0].raycast, THREE.Mesh.prototype.raycast);
+
   wrap.clientWidth = 0;
   resize();
   assert.equal(renderer.width, 400);
@@ -153,9 +173,7 @@ function testResize(useObserver) {
   if (observer) assert.equal(observer.disconnected, true);
   else assert.equal(window.handlers.has('resize'), false);
   assert.equal(wrap.hidden, true);
-  const search = ids['cereal-search'];
-  search.value = 'frosted flakes';
-  search.handlers.get('input')();
+  query('frosted flakes');
   assert.match(ids['search-result'].innerHTML, /Frosted Flakes/);
 }
 
